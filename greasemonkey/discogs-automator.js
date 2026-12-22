@@ -68,11 +68,13 @@ div.automator-container-entry-text {
 }
 `.trim();
 
+const IconCopy = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><path d=\"M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z\"/></svg>";
 const IconExclamation = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>';
 const IconExtension = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24"><path d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1S8 2.12 8 3.5V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7 1.49 0 2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5c1.38 0 2.5-1.12 2.5-2.5S21.88 11 20.5 11z"/></svg>';
 const IconMotorcycle = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24"><path d="M19.44 9.03L15.41 5H11v2h3.59l2 2H5c-2.8 0-5 2.2-5 5s2.2 5 5 5c2.46 0 4.45-1.69 4.9-4h1.65l2.77-2.77c-.21.54-.32 1.14-.32 1.77 0 2.8 2.2 5 5 5s5-2.2 5-5c0-2.65-1.97-4.77-4.56-4.97zM7.82 15C7.4 16.15 6.28 17 5 17c-1.63 0-3-1.37-3-3s1.37-3 3-3c1.28 0 2.4.85 2.82 2H5v2h2.82zM19 17c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3z"/></svg>';
 
 const CreateMasterReleaseId = "createMasterReleaseId";
+const DuplicateAsAac = "duplicateAsAac";
 const DuplicateAsFlac = "duplicateAsFlac";
 const DuplicateAsWav = "duplicateAsWav";
 
@@ -590,12 +592,13 @@ async function handleDuplicateAsDigital(actionId, stateObject, format) {
             if (barcodes) {
                 for (const barcodeLi of barcodes) {
                     let barcodeType = barcodeLi.querySelector("select");
-                    if (barcodeType.value !== "barcode") {
+                    if (barcodeType.value === "rights society") {
                         continue;
                     }
 
-                    // Entry is a barcode, delete it (B/C DIFFERENT SKUs SHOULD HAVE DIFFERENT
-                    // BARCODES, AND I HAVE NO IDEA WHERE PEOPLE GET THESE BARCODES FROM)
+                    // Entry is a barcode (or something else unrelated to digital releases), delete
+                    // it (B/C DIFFERENT SKUs SHOULD HAVE DIFFERENT BARCODES, AND I HAVE NO IDEA
+                    // WHERE PEOPLE GET THESE BARCODES FROM)
                     let barcodeRemoveButton = barcodeLi.querySelector("button[aria-label='Remove']");
                     if (!barcodeRemoveButton) {
                         console.warn("Could not find barcode remove button.");
@@ -617,7 +620,7 @@ async function handleDuplicateAsDigital(actionId, stateObject, format) {
             let desiredFileType = format.toUpperCase();
             if (formats.length === 1) {
                 // There's only one format for the release we're copying from
-                const formatFormElement = formats[0];
+                let formatFormElement = formats[0];
 
                 // 3.1: Make sure a file format is selected
                 let formatTypeSelector = formatFormElement.querySelector("select");
@@ -625,25 +628,34 @@ async function handleDuplicateAsDigital(actionId, stateObject, format) {
                     logMessage("Switching format to file...");
 
                     // 3.1a.1: Record the selected descriptions
-                    // @TODO: This isn't working correctly?
                     let selectedDescriptions =
-                        Array.from(formatFormElement.querySelector("input[type='checkbox'][id*='desc_Description']"))
+                        Array.from(formatFormElement.querySelectorAll("input[type='checkbox'][id*='desc_Description']"))
                             .filter(n => n.checked)
                             .map(n => n.value);
 
                     // 3.1a.2: Determine how many files are in the format based on track count
                     let trackCount = getTrackCount();
 
-                    // 3.1a.3: Switch the file format
+                    // 3.1a.3: Switch the file format (and approve the format change)
                     formatTypeSelector.value = "File";
                     formatTypeSelector.dispatchEvent(new Event("change", {bubbles: true}));
 
                     let formatChangeOkayButton = await waitForElement("button.dialog-button-okay");
                     formatChangeOkayButton.click();
 
+                    // Await the file type checkbox we plan to check
+                    await waitForElement(`input[value='${desiredFileType}']`);
+                    formats = document.querySelectorAll("li[data-path^='/format/']");
+                    if (formats.length !== 1) {
+                        fail("Failed to find new file format element");
+                        return;
+                    }
+
+                    formatFormElement = formats[0];
+
                     // 3.1a.4: Reselect the applicable descriptions
                     for (let selectedDescription of selectedDescriptions) {
-                        let descriptionSelector = `input[type='checkbox'][value='${selectedDescription.value}']`;
+                        let descriptionSelector = `input[type='checkbox'][value='${selectedDescription}']`;
                         let descriptionCheckbox = formatFormElement.querySelector(descriptionSelector);
 
                         if (descriptionCheckbox) {
@@ -677,28 +689,38 @@ async function handleDuplicateAsDigital(actionId, stateObject, format) {
                 let fileTypeCheckBox = await waitForElement(`input[value='${desiredFileType}']`);
                 fileTypeCheckBox.click();
 
-                // 3.3: Clear free text field
+                // 3.3: Set free text field to format information
                 let freeTextInput = formatFormElement.querySelector("input[aria-label='free text field']");
                 if (!freeTextInput) {
                     fail("Could not find free text field");
                     return;
                 }
 
-                freeTextInput.value = desiredFileType === "FLAC"
-                    ? await logInput("FLAC bit depth and sample rate:").promise ?? ""
-                    : "";
+                let newFreeTextInputValue;
+                switch (format) {
+                    case "aac":
+                        newFreeTextInputValue = await logInput("AAC bitrate if known").promise ?? "";
+                        break;
+                    case "flac":
+                        newFreeTextInputValue = await logInput("FLAC bit depth and sample rate:").promise ?? "";
+                        break;
+                    default:
+                        newFreeTextInputValue = "";
+                        break;
+                }
+                freeTextInput.value = newFreeTextInputValue;
                 freeTextInput.dispatchEvent(new Event("input", {bubbles: true}));
                 freeTextInput.dispatchEvent(new Event("blur", {bubbles: true}));
 
-                // Step 3.4: Make a single if there's only one track in it (I DON'T CARE ANYMORE)
-                let tracks = document.querySelector("tr[data-path^='/tracks/0']");
-                let isSingle = tracks.length === 1;
-                if (isSingle) {
-                    let singleCheckbox = formatFormElement.querySelector("input[id*='Description'][value='Single']");
-                    if (singleCheckbox && !singleCheckbox.checked) {
-                        singleCheckbox.click();
-                    }
-                }
+                // // Step 3.4: Make a single if there's only one track in it (I DON'T CARE ANYMORE)
+                // let tracks = document.querySelector("tr[data-path^='/tracks/0']");
+                // let isSingle = tracks.length === 1;
+                // if (isSingle) {
+                //     let singleCheckbox = formatFormElement.querySelector("input[id*='Description'][value='Single']");
+                //     if (singleCheckbox && !singleCheckbox.checked) {
+                //         singleCheckbox.click();
+                //     }
+                // }
             } else {
                 // Well, we can continue if you want to...
                 let continueOnMultipleFormats = await logAction(
@@ -870,6 +892,10 @@ async function handleDuplicateAsDigital(actionId, stateObject, format) {
     }
 }
 
+function handleDuplicateAsAac(stateObject) {
+    return handleDuplicateAsDigital(DuplicateAsAac, stateObject, "aac");
+}
+
 function handleDuplicateAsFlac(stateObject) {
     return handleDuplicateAsDigital(DuplicateAsFlac, stateObject, "flac");
 }
@@ -902,16 +928,22 @@ MenuItems[CreateMasterReleaseId] = {
     icon: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><path d=\"M0 0h24v24H0z\" fill=\"none\"/><path d=\"M17.21 9l-4.38-6.56c-.19-.28-.51-.42-.83-.42-.32 0-.64.14-.83.43L6.79 9H2c-.55 0-1 .45-1 1 0 .09.01.18.04.27l2.54 9.27c.23.84 1 1.46 1.92 1.46h13c.92 0 1.69-.62 1.93-1.46l2.54-9.27L23 10c0-.55-.45-1-1-1h-4.79zM9 9l3-4.4L15 9H9zm3 8c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z\"/></svg>",
     text: "Create Master Release"
 };
+MenuItems[DuplicateAsAac] = {
+    action: handleDuplicateAsAac,
+    isEnabled: isDuplicateAsDigitalEnabled,
+    icon: IconCopy,
+    text: "Duplicate As AAC"
+};
 MenuItems[DuplicateAsFlac] = {
     action: handleDuplicateAsFlac,
     isEnabled: isDuplicateAsDigitalEnabled,
-    icon: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><path d=\"M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z\"/></svg>",
+    icon: IconCopy,
     text: "Duplicate As FLAC"
 };
 MenuItems[DuplicateAsWav] = {
     action: handleDuplicateAsWav,
     isEnabled: isDuplicateAsDigitalEnabled,
-    icon: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><path d=\"M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z\"/></svg>",
+    icon: IconCopy,
     text: "Duplicate As WAV"
 };
 MenuItems["Test"] = {
